@@ -1,6 +1,6 @@
 enum EnvConfig {
   production(
-    baseUrl: 'https://grzybek.snet.ovh',
+    baseUrl: 'https://api.odyseja.org',
     appleId: '1616380523',
     playStoreId: 'pl.odyssey.lappka',
   ),
@@ -8,7 +8,7 @@ enum EnvConfig {
   // `--dart-define=API_BASE_URL=http://localhost:8081` (Android emulator: http://10.0.2.2:8081,
   // physical device: http://<LAN address of the computer>:8081).
   development(
-    baseUrl: String.fromEnvironment('API_BASE_URL', defaultValue: 'https://grzybek.snet.ovh'),
+    baseUrl: String.fromEnvironment('API_BASE_URL', defaultValue: 'https://api.odyseja.org'),
     appleId: '1616380523',
     playStoreId: 'pl.odyssey.lappka',
   );

@@ -1,27 +1,59 @@
-
 name: deploy
 
 on:
   push:
     branches: ["main"]
+  pull_request:
+
+concurrency:
+  group: pwa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/odyssey-of-the-mind-poland/odysejamobile-pwa
 
 jobs:
-  build:
+  image:
+    name: PWA image
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Deploy app
-        uses: appleboy/ssh-action@master
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
-          host: 37.27.71.201
-          username: ${{ secrets.DEPLOY_USERNAME }}
-          key: ${{ secrets.DEPLOY_PRIVATE_KEY }}
-          script: |
-            set -euo pipefail
-            cd OdysejaMobile/OdysejaMobile 
-            git pull --ff-only
-            COMMIT_SHA="$(git rev-parse --short HEAD)"
-            docker build --pull --build-arg GIT_SHA="$COMMIT_SHA" -t grzybek/odyseja-pwa:latest .
-            docker ps -aq --filter ancestor=grzybek/odyseja-pwa --format '{{.ID}}' | xargs -r docker rm -f
-            docker rm -f odyseja-pwa || true
-            docker run --name odyseja-pwa --restart unless-stopped --net=host -d grzybek/odyseja-pwa:latest
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          # main publishes :latest; pull requests publish :pr-<number> so a change can be tried on the server before merging.
+          tags: |
+            ${{ github.event_name == 'push' && format('{0}:latest', env.IMAGE) || format('{0}:pr-{1}', env.IMAGE, github.event.number) }}
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to Dokploy
+    needs: image
+    # Stays off until the repository variable DOKPLOY_DEPLOY_ENABLED is set to "true".
+    if: github.event_name == 'push' && vars.DOKPLOY_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Dokploy deploy
+        env:
+          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+          DOKPLOY_COMPOSE_ID: ${{ vars.DOKPLOY_COMPOSE_ID }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+        run: |
+          curl --fail-with-body -sS -X POST "$DOKPLOY_URL/api/compose.deploy" \
+            -H "x-api-key: $DOKPLOY_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"composeId\": \"$DOKPLOY_COMPOSE_ID\"}"
